@@ -1,8 +1,7 @@
 from django.conf import settings
 from django.db import models
-from django.utils import timezone
 
-from apps.common.storage import get_resident_id_storage, id_document_upload_to
+from apps.common.storage import get_file_storage, id_document_upload_to
 
 
 class Resident(models.Model):
@@ -16,7 +15,7 @@ class Resident(models.Model):
     )
     id_document = models.ImageField(
         upload_to=id_document_upload_to,
-        storage=get_resident_id_storage,
+        storage=get_file_storage,
         max_length=500,
     )
     registration_application = models.OneToOneField(

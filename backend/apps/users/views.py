@@ -1,10 +1,13 @@
 from django.conf import settings
 from rest_framework import generics, permissions, status
-from rest_framework.authtoken.models import Token
+from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.db.models import prefetch_related_objects
 
+from apps.common.throttling import LoginEmailThrottle, LoginIPThrottle
+from apps.notifications.events import request_staff_account_email
+from apps.users.authentication import TrustedOriginForUnsafeMethods
 from apps.users.models import UserRole
 from apps.users.permissions import (
     RequireHigherPrivilege,
@@ -21,7 +24,57 @@ from apps.users.serializers import (
     UserSerializer,
     UserUpdateSerializer,
 )
-from apps.users.services import assign_roles, deactivate_user, update_user
+from apps.users.services import (
+    assign_roles,
+    deactivate_user,
+    issue_auth_token,
+    revoke_auth_token_by_key,
+    update_user,
+)
+
+
+AUTH_COOKIE_NAME = "auth_token"
+
+
+def set_auth_cookie(response, raw_key):
+    """Set the HttpOnly auth cookie. Attributes come from settings.AUTH_COOKIE_*."""
+    response.set_cookie(
+        key=AUTH_COOKIE_NAME,
+        value=raw_key,
+        max_age=settings.AUTH_TOKEN_TTL_SECONDS,
+        path="/",
+        domain=settings.AUTH_COOKIE_DOMAIN,
+        secure=settings.AUTH_COOKIE_SECURE,
+        httponly=True,                           # Prevents JavaScript reading (XSS protection)
+        samesite=settings.AUTH_COOKIE_SAMESITE,  # Cross-site sends are gated by the Origin check
+    )
+
+
+def clear_auth_cookie(response):
+    """Expire the auth cookie with exactly the attributes used by set_auth_cookie."""
+    response.set_cookie(
+        key=AUTH_COOKIE_NAME,
+        value="",
+        max_age=0,
+        expires="Thu, 01 Jan 1970 00:00:00 GMT",
+        path="/",
+        domain=settings.AUTH_COOKIE_DOMAIN,
+        secure=settings.AUTH_COOKIE_SECURE,
+        httponly=True,
+        samesite=settings.AUTH_COOKIE_SAMESITE,
+    )
+
+
+def _get_raw_auth_key(request):
+    """Raw token from the auth cookie, else from 'Authorization: Token <key>'."""
+    raw_key = request.COOKIES.get(AUTH_COOKIE_NAME)
+    if raw_key:
+        return raw_key
+
+    parts = request.headers.get("Authorization", "").split()
+    if len(parts) == 2 and parts[0].lower() == "token":
+        return parts[1]
+    return None
 
 
 class StaffAccountCreateView(generics.CreateAPIView):
@@ -32,13 +85,16 @@ class StaffAccountCreateView(generics.CreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        request_staff_account_email(user.pk, user.email, serializer.validated_data["password"])
         # No token: the account belongs to the new staff member, not the caller.
         return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
 
 
 class LoginView(APIView):
     authentication_classes = []
-    permission_classes = [permissions.AllowAny]
+    permission_classes = [permissions.AllowAny, TrustedOriginForUnsafeMethods]
+    parser_classes = [JSONParser]  # JSON only: cross-site HTML form posts are rejected
+    throttle_classes = [LoginIPThrottle, LoginEmailThrottle]
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data, context={"request": request})
@@ -48,51 +104,39 @@ class LoginView(APIView):
         # 1. Fetch related roles for the existing user instance (1 query instead of 2)
         prefetch_related_objects([user], "role_assignments")
 
-        # 2. Retrieve or create the authentication token
-        token, _ = Token.objects.get_or_create(user=user)
+        # 2. Issue a NEW token for this login (other devices keep their own)
+        raw_key, _token = issue_auth_token(user)
 
         # 3. Construct JSON response payload
-        response = Response({
+        payload = {
             "user": UserSerializer(user).data,
             "message": "Login successful"
-        })
-
-        is_https = request.is_secure() or request.headers.get("X-Forwarded-Proto") == "https"
+        }
+        if settings.AUTH_RETURN_TOKEN_IN_BODY:
+            # Weakens HttpOnly protection; see AUTH_RETURN_TOKEN_IN_BODY in settings/base.py.
+            payload["token"] = raw_key
+        response = Response(payload)
 
         # 4. Set HttpOnly cookie
-        response.set_cookie(
-            key="auth_token",
-            value=token.key,
-            httponly=True,                          # Prevents JavaScript reading (XSS protection)
-            secure=is_https,                        # HTTPS only in production
-            samesite="None" if is_https else "Lax", # Prevents CSRF on cross-site requests
-            max_age=60 * 60 * 24 * 7,               # Cookie lifetime in seconds (7 days)
-        )
+        set_auth_cookie(response, raw_key)
         return response
 
 
 class LogoutView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    # No authentication: a stale, expired or invalid cookie must never block logout.
+    authentication_classes = []
+    permission_classes = [permissions.AllowAny, TrustedOriginForUnsafeMethods]
+    parser_classes = [JSONParser]
 
     def post(self, request):
-        # 1. Safely delete token from database (prevents AttributeError if token is missing)
-        if hasattr(request.user, "auth_token"):
-            request.user.auth_token.delete()
+        # 1. Revoke only this device's token, if the key matches a row (never raises)
+        raw_key = _get_raw_auth_key(request)
+        if raw_key:
+            revoke_auth_token_by_key(raw_key)
 
-        # 2. Instantiate response FIRST
+        # 2. Always answer 200 and always expire the cookie
         response = Response({"message": "Logout successful"})
-
-        is_https = request.is_secure() or request.headers.get("X-Forwarded-Proto") == "https"
-
-        # 3. Attach delete_cookie to the response instance
-        response.delete_cookie(
-            key="auth_token",
-            samesite="None" if is_https else "Lax",
-            secure=is_https,
-            httponly=True,
-            path="/",  # Ensures cookie is cleared across all endpoints
-        )
-
+        clear_auth_cookie(response)
         return response
 
 
@@ -135,7 +179,7 @@ class UserDetailView(generics.RetrieveAPIView):
 
 
 class UserUpdateView(APIView):
-    permission_classes = [permissions.IsAuthenticated, RequireHigherPrivilege]
+    permission_classes = [permissions.IsAuthenticated, IsSelfRole | RequireHigherPrivilege]
 
     def patch(self, request, pk):
         user = get_user_by_id(user_id=pk)
@@ -151,12 +195,12 @@ class RoleUpdateView(APIView):
 
     def patch(self, request, pk):
         user = get_user_by_id(user_id=pk)
+        self.check_object_permissions(request, user)
         serializer = RoleUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        
-        # Pass the validated list of roles to your service/utility function
+
         user = assign_roles(user=user, roles=serializer.validated_data["roles"])
-        
+
         return Response(UserSerializer(user).data)
 
 
@@ -165,5 +209,6 @@ class UserDeleteView(APIView):
 
     def delete(self, request, pk):
         user = get_user_by_id(user_id=pk)
+        self.check_object_permissions(request, user)
         deactivate_user(user=user)
         return Response(status=status.HTTP_204_NO_CONTENT)

@@ -9,6 +9,16 @@
     "lint": "eslint .",
     "preview": "vite preview"
   },
+  "imports": {
+    "#components/*": "./src/components/*.jsx",
+    "#contexts/*": "./src/contexts/*.jsx",
+    "#pages/*": "./src/pages/*.jsx",
+    "#hooks/*": "./src/hooks/*.js",
+    "#layouts/*": "./src/layouts/*.jsx",
+    "#services/*": "./src/services/*.js",
+    "#utils/*": "./src/utils/*.js",
+    "#features/*": "./src/features/*/index.js"
+  },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
     "framer-motion": "^13.4.4",

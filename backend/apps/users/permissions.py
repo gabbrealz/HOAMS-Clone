@@ -15,17 +15,36 @@ def get_user_privilege_rank(user) -> int:
     """Returns the highest numerical rank for a given user."""
     if not user or not user.is_authenticated:
         return 0
-    
+
     # Superusers bypass standard role limits
     if user.is_superuser:
         return float('inf')  # Always highest
 
-    # Fetch all assigned roles for the user
-    user_roles = user.role_assignments.values_list('role', flat=True)
-    
-    # Return the maximum rank among their assigned roles
-    ranks = [ROLE_RANKS.get(role, 0) for role in user_roles]
-    return max(ranks, default=0)
+    return max((ROLE_RANKS.get(role, 0) for role in user.get_role_set()), default=0)
+
+
+def _has_role(user, role) -> bool:
+    return bool(user and user.is_authenticated and role in user.get_role_set())
+
+
+def resolve_target_user(obj):
+    """Return the User an object belongs to, or None if it cannot be resolved."""
+    if isinstance(obj, User):
+        return obj
+
+    related_user = getattr(obj, "user", None)
+    if isinstance(related_user, User):
+        return related_user
+
+    owner = getattr(obj, "owner", None)
+    if isinstance(owner, User):
+        return owner
+    if owner is not None:
+        owner_user = getattr(owner, "user", None)
+        if isinstance(owner_user, User):
+            return owner_user
+
+    return None
 
 
 class RequireHigherPrivilege(BasePermission):
@@ -40,23 +59,14 @@ class RequireHigherPrivilege(BasePermission):
         return bool(request.user and request.user.is_authenticated)
 
     def has_object_permission(self, request, view, obj):
-        actor_rank = get_user_privilege_rank(request.user)
-        
-        # 1. Resolve the target user object
-        if isinstance(obj, User):
-            target_user = obj
-        else:
-            # Handle related objects (e.g., Profile, UserTask, etc.)
-            target_user = getattr(obj, 'user', None) or getattr(obj, 'owner', None)
-
-        if not target_user:
+        target_user = resolve_target_user(obj)
+        if target_user is None:
             return False
 
+        actor_rank = get_user_privilege_rank(request.user)
         target_rank = get_user_privilege_rank(target_user)
 
-        # 2. Strict inequality check
-        # Returns True only if Actor > Target
-        # Returns False if Actor == Target (Equal) or Actor < Target (Lower)
+        # Strictly higher only: equal rank (including self) is denied.
         return actor_rank > target_rank
 
 
@@ -64,56 +74,49 @@ class IsResidentRole(BasePermission):
     """Allows access only to accounts with the resident role."""
 
     def has_permission(self, request, view):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and request.user.role_assignments.filter(role=UserRole.RESIDENT).exists()
-        )
+        return _has_role(request.user, UserRole.RESIDENT)
 
 
 class IsBoardMemberRole(BasePermission):
     """Allows access only to accounts with the board_member role."""
 
     def has_permission(self, request, view):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and request.user.role_assignments.filter(role=UserRole.BOARD_MEMBER).exists()
-        )
+        return _has_role(request.user, UserRole.BOARD_MEMBER)
 
 
 class IsAdministrativeStaffRole(BasePermission):
     """Allows access only to accounts with the administrative_staff role."""
 
     def has_permission(self, request, view):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and request.user.role_assignments.filter(role=UserRole.ADMINISTRATIVE_STAFF).exists()
-        )
+        return _has_role(request.user, UserRole.ADMINISTRATIVE_STAFF)
 
 
 class IsUserAdministratorRole(BasePermission):
     """Allows access only to accounts with the user_administrator role."""
 
     def has_permission(self, request, view):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and request.user.role_assignments.filter(role=UserRole.USER_ADMINISTRATOR).exists()
-        )
+        return _has_role(request.user, UserRole.USER_ADMINISTRATOR)
 
 
 class IsSelfRole(BasePermission):
-    """A user may act on their own account based on role.
+    """Allows a user to act only on their own account (or a record linked to it).
 
-    Allows a user to act on their own account if they have the specified role.
-    Use this instead of combining role checks with OR/AND logic.
+    The target's user id is obj.pk for a User, or obj.user_id for objects that
+    carry it (e.g. Resident). Any other object is denied.
     """
 
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated)
+
     def has_object_permission(self, request, view, obj):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and obj.id == request.user.id
-        )
+        if not (request.user and request.user.is_authenticated):
+            return False
+
+        if isinstance(obj, User):
+            target_user_id = obj.pk
+        elif hasattr(obj, "user_id"):
+            target_user_id = obj.user_id
+        else:
+            return False
+
+        return target_user_id == request.user.pk

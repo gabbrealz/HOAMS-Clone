@@ -24,7 +24,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='resident',
             name='id_document',
-            field=models.ImageField(default=1, max_length=500, storage=apps.common.storage.get_resident_id_storage, upload_to=apps.common.storage.id_document_upload_to),
+            field=models.ImageField(default=1, max_length=500, storage=apps.common.storage.get_file_storage, upload_to=apps.common.storage.id_document_upload_to),
             preserve_default=False,
         ),
         migrations.AddField(

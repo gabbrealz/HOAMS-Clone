@@ -34,4 +34,4 @@ class ResidentSerializer(serializers.ModelSerializer):
     def get_unit(self, obj):
         if obj.unit is None:
             return None
-        return {"id": obj.unit.id, "block_and_lot": obj.unit.block_and_lot, "address": obj.unit.street_address}
+        return {"id": obj.unit.id, "address": obj.unit.address}

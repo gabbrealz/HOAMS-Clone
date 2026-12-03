@@ -20,6 +20,6 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='registrationapplication',
             name='id_document',
-            field=models.ImageField(max_length=500, storage=apps.common.storage.get_resident_id_storage, upload_to=apps.registrations.models.id_document_upload_to),
+            field=models.ImageField(max_length=500, storage=apps.common.storage.get_file_storage, upload_to=apps.registrations.models.id_document_upload_to),
         ),
     ]

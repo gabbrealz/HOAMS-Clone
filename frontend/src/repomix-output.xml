@@ -1,0 +1,188 @@
+This file is a merged representation of a subset of the codebase, containing specifically included files, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Only files matching these patterns are included: **/*.js, **/*.jsx
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+components/
+  ui/
+    avatar.jsx
+    card.jsx
+    confirm-delete-modal.jsx
+    empty-state.jsx
+    field-error.jsx
+    field.jsx
+    info-item.jsx
+    loading-screen.jsx
+    modal.jsx
+    pagination.jsx
+    table-skeleton.jsx
+    toast.jsx
+  guest-route.jsx
+  protected-route.jsx
+contexts/
+  AuthContext.jsx
+  LogoutContext.jsx
+  ToastContext.jsx
+features/
+  announcements/
+    services/
+      announcements.js
+      mappers.js
+    index.js
+  dashboard/
+    components/
+      activity-card.jsx
+      announcements-card.jsx
+      concerns-card.jsx
+      my-units-card.jsx
+    data/
+      dashboard-mock.js
+      nav-items.js
+    index.js
+  landing/
+    components/
+      about-us.jsx
+      facilities-carousel.jsx
+      footer.jsx
+      hero.jsx
+      navbar.jsx
+      recent-announcements.jsx
+      site-header.jsx
+      social-icons.jsx
+    data/
+      landing-content.js
+    index.js
+  properties/
+    services/
+      errors.js
+      mappers.js
+      properties.js
+    index.js
+  registration/
+    components/
+      application-status.jsx
+      basic-info-step.jsx
+      id-validation-step.jsx
+      password-step.jsx
+      register-header.jsx
+      step-indicator.jsx
+      verification-step.jsx
+    services/
+      mappers.js
+      registrations.js
+    index.js
+    utils.js
+  residents/
+    components/
+      edit-resident-modal.jsx
+      image-viewer-modal.jsx
+      reject-remark-modal.jsx
+      residents-modals.jsx
+      residents-table.jsx
+      residents-tabs.jsx
+      review-application-modal.jsx
+    hooks/
+      use-residents-admin.js
+    services/
+      mappers.js
+      residents.js
+    index.js
+  tickets/
+    services/
+      mappers.js
+      tickets.js
+    index.js
+  users/
+    components/
+      edit-user-modal.jsx
+      multi-role-dropdown.jsx
+      name-fields.jsx
+      role-badge.jsx
+      role-badges.jsx
+      users-table.jsx
+    hooks/
+      use-users-admin.js
+    services/
+      mappers.js
+      users.js
+    index.js
+hooks/
+  use-form-errors.js
+  use-interaction-lock.js
+  use-page-title.js
+  use-pagination.js
+  use-row-selection.js
+layouts/
+  auth-shell.jsx
+  dashboard-header.jsx
+  dashboard-shell.jsx
+  sidebar.jsx
+  village-backdrop.jsx
+pages/
+  admin/
+    admin-dashboard.jsx
+    admin-list.jsx
+  public/
+    landing-page.jsx
+    login.jsx
+    not-found.jsx
+    register.jsx
+    registration-status.jsx
+    unauthorized-page.jsx
+  resident/
+    resident-dashboard.jsx
+  users/
+    create-admin.jsx
+    users-list.jsx
+services/
+  api-client.js
+  errors.js
+  mappers.js
+utils/
+  date.js
+  navigation.js
+  password.js
+  person.js
+  phone.js
+  roles.js
+App.jsx
+main.jsx
+</directory_structure>

@@ -1,12 +1,18 @@
-from django.http import FileResponse, HttpResponseRedirect
-from django.shortcuts import get_object_or_404
+import logging
+
+from django.http import FileResponse
 from rest_framework import generics, permissions, status
+from rest_framework.exceptions import NotFound
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.throttling import BaseThrottle
 from rest_framework.views import APIView
 
-from apps.users.models import UserRole
+from apps.common.throttling import ReferenceLookupThrottle, RegistrationSubmitThrottle
+from apps.notifications.events import (
+    request_registration_decision_email,
+    request_registration_reference_email,
+)
 from apps.registrations.models import RegistrationApplication
 from apps.registrations.selectors import get_application, list_applications, list_claimable_properties
 from apps.registrations.serializers import (
@@ -21,18 +27,16 @@ from apps.registrations.services import (
     reject_application,
     submit_application,
 )
-from apps.users.permissions import (
-    RequireHigherPrivilege,
-    IsBoardMemberRole,
-    IsAdministrativeStaffRole,
-    IsUserAdministratorRole
-)
+from apps.users.permissions import IsBoardMemberRole, IsAdministrativeStaffRole
+
+audit_logger = logging.getLogger("audit")
 
 
 class ApplicationByReferenceView(APIView):
     """Get application by reference_no. Public endpoint."""
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
+    throttle_classes = [ReferenceLookupThrottle]
 
     def get(self, request, reference_no):
         try:
@@ -40,10 +44,7 @@ class ApplicationByReferenceView(APIView):
             serializer = ApplicationReceiptSerializer(application)
             return Response(serializer.data)
         except RegistrationApplication.DoesNotExist:
-            return Response(
-                {"error": "Application not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            raise NotFound("Application not found.") from None
 
 
 class ClaimableUnitListView(generics.ListAPIView):
@@ -61,13 +62,13 @@ class ApplicationSubmitView(APIView):
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
     parser_classes = [MultiPartParser, FormParser]
-    # throttle_classes = [ScopedRateThrottle]
-    # throttle_scope = "registration_submit"
+    throttle_classes = [RegistrationSubmitThrottle]
 
     def post(self, request):
         serializer = ApplicationSubmitSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         application = submit_application(**serializer.validated_data)
+        request_registration_reference_email(application.pk, application.email, application.reference_no)
         return Response(
             ApplicationReceiptSerializer(application).data, status=status.HTTP_201_CREATED
         )
@@ -94,8 +95,22 @@ class ApplicationIdDocumentView(APIView):
 
     def get(self, request, pk):
         application = get_application(application_id=pk)
-        response = FileResponse(application.id_document.open("rb"))
+        if not application.id_document:
+            raise NotFound("No ID document on file.")
+        try:
+            file = application.id_document.open("rb")
+        except FileNotFoundError:
+            raise NotFound("No ID document on file.") from None
+
+        audit_logger.info(
+            "id_document_access staff_user_id=%s application_id=%s ip=%s",
+            request.user.pk,
+            application.pk,
+            BaseThrottle().get_ident(request),
+        )
+        response = FileResponse(file)
         response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
         return response
 
 
@@ -104,6 +119,7 @@ class ApplicationApproveView(APIView):
 
     def post(self, request, pk):
         application = approve_application(application_id=pk, reviewer=request.user)
+        request_registration_decision_email(application.pk, application.email, approved=True)
         return Response(ApplicationSerializer(application, context={"request": request}).data)
 
 
@@ -118,25 +134,10 @@ class ApplicationRejectView(APIView):
             reviewer=request.user,
             reason=serializer.validated_data["reason"],
         )
+        request_registration_decision_email(
+            application.pk,
+            application.email,
+            approved=False,
+            rejection_reason=application.rejection_reason,
+        )
         return Response(ApplicationSerializer(application, context={"request": request}).data)
-
-
-class SecureApplicationDocumentView(APIView):
-    permission_classes = [IsAdministrativeStaffRole | IsBoardMemberRole]
-
-    def get(self, request, pk):
-        # 1. Fetch application
-        application = get_object_or_404(RegistrationApplication, pk=pk)
-
-        if not application.id_document:
-            return Response(
-                {"detail": "No document associated with this application."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-
-        # 2. Generate short-lived signed URL (e.g. 60 seconds)
-        file_storage = application.id_document.storage
-        signed_url = file_storage.url(application.id_document.name, expire=60)
-
-        # 3. Redirect browser to Supabase CDN
-        return HttpResponseRedirect(signed_url)

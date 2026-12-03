@@ -1,8 +1,13 @@
+import secrets
+from datetime import timedelta
 from typing import List, Union
+
+from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from apps.users.models import User, UserRole, UserStatus, RESIDENT_ROLES, STAFF_ROLES, UserRoleAssignment
+from apps.users.models import AuthToken, User, UserRole, UserStatus, RESIDENT_ROLES, UserRoleAssignment
 from apps.residents.models import Resident
 
 
@@ -62,15 +67,18 @@ def assign_roles(*, user: User, roles: List[Union[str, UserRole]]) -> User:
             {"roles": "Cannot assign a resident role to a user without a profile in the residents table."}
         )
 
-    # Clear previous role assignments to sync with the updated role list
-    UserRoleAssignment.objects.filter(user=user).delete()
+    # Replace only non-administrator assignments; user_administrator is never deleted here
+    UserRoleAssignment.objects.filter(user=user).exclude(
+        role=UserRole.USER_ADMINISTRATOR
+    ).delete()
 
-    # Bulk create new role assignments
-    new_assignments = [
-        UserRoleAssignment(user=user, role=role)
-        for role in set(target_roles)
-    ]
-    UserRoleAssignment.objects.bulk_create(new_assignments)
+    UserRoleAssignment.objects.bulk_create(
+        [UserRoleAssignment(user=user, role=role) for role in set(target_roles)],
+        ignore_conflicts=True,
+    )
+
+    # Drop cached roles/prefetch so the response reflects the new assignments
+    user.refresh_role_cache()
 
     return user
 
@@ -79,8 +87,41 @@ def assign_roles(*, user: User, roles: List[Union[str, UserRole]]) -> User:
 def deactivate_user(*, user: User) -> User:
     """Soft-deletes by marking the account inactive rather than removing the row,
     since users are referenced by residents, concern_tickets, announcements, and
-    documents elsewhere in the schema."""
+    documents elsewhere in the schema. `is_active` is derived from `status`.
+    All of the user's auth tokens are revoked."""
     user.status = UserStatus.INACTIVE
-    user.is_active = False
-    user.save(update_fields=["status", "is_active", "updated_at"])
+    user.save(update_fields=["status", "updated_at"])
+    revoke_all_auth_tokens(user)
     return user
+
+
+@transaction.atomic
+def issue_auth_token(user: User):
+    """Create a new token for this login. Returns (raw_key, token).
+    The raw key is never stored; only its SHA-256 hash is."""
+    now = timezone.now()
+    AuthToken.objects.filter(user=user, expires_at__lte=now).delete()
+    raw_key = secrets.token_urlsafe(32)
+    token = AuthToken.objects.create(
+        user=user,
+        key_hash=AuthToken.hash_key(raw_key),
+        expires_at=now + timedelta(seconds=settings.AUTH_TOKEN_TTL_SECONDS),
+    )
+    return raw_key, token
+
+
+def revoke_auth_token(token: AuthToken) -> None:
+    """Revoke a single token (one device)."""
+    AuthToken.objects.filter(pk=token.pk).delete()
+
+
+def revoke_auth_token_by_key(raw_key: str) -> None:
+    """Revoke the token matching this raw key. Unknown/stale keys are ignored."""
+    if not raw_key:
+        return
+    AuthToken.objects.filter(key_hash=AuthToken.hash_key(raw_key)).delete()
+
+
+def revoke_all_auth_tokens(user: User) -> None:
+    """Revoke every token of the user (all devices)."""
+    AuthToken.objects.filter(user=user).delete()

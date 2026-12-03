@@ -1,9 +1,10 @@
 from django.contrib.auth import authenticate
 from rest_framework import serializers
 
+from apps.common.fields import EmailAddressField, MiddleInitialField, NameField, PasswordField, PhoneNumberField
 from apps.users.models import User, UserRole
+from apps.users.selectors import get_user_by_email
 from apps.users.services import create_staff_account
-from apps.residents.models import Resident
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -24,11 +25,23 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class StaffAccountCreateSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True, min_length=8)
+    email = EmailAddressField()
+    password = PasswordField()
+    first_name = NameField()
+    middle_initial = MiddleInitialField()  # optional
+    last_name = NameField()
+    phone = PhoneNumberField()  # optional
 
     class Meta:
         model = User
         fields = ["email", "password", "first_name", "middle_initial", "last_name", "phone"]
+
+    def validate_email(self, value):
+        # Declaring `email` explicitly drops the auto-generated UniqueValidator,
+        # so check here (case-insensitively, like the rest of the codebase).
+        if get_user_by_email(email=value) is not None:
+            raise serializers.ValidationError("An account with this email already exists.")
+        return value
 
     def create(self, validated_data):
         return create_staff_account(**validated_data)
@@ -36,26 +49,44 @@ class StaffAccountCreateSerializer(serializers.ModelSerializer):
 
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField()
-    password = serializers.CharField(write_only=True)
+    # Format rules are not applied at login (older accounts must still work),
+    # but whitespace must not be trimmed or it would differ from what was registered.
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
 
     def validate(self, attrs):
+        email = attrs["email"].strip().lower()
+        password = attrs["password"]
+
         user = authenticate(
             request=self.context.get("request"),
-            username=attrs["email"],
-            password=attrs["password"],
+            username=email,
+            password=password,
         )
-        if not user:
+        if user is None:
+            # ModelBackend returns None for inactive users, so check separately.
+            # Only reveal "not active" when the password is correct.
+            candidate = get_user_by_email(email=email)
+            if (
+                candidate is not None
+                and not candidate.is_active
+                and candidate.check_password(password)
+            ):
+                raise serializers.ValidationError("This account is not active.")
             raise serializers.ValidationError("Invalid email or password.")
-        if not user.is_active:
-            raise serializers.ValidationError("This account is not active.")
+
         attrs["user"] = user
         return attrs
 
 
 class UserUpdateSerializer(serializers.ModelSerializer):
+    first_name = NameField()
+    last_name = NameField()
+    middle_initial = MiddleInitialField()
+    phone = PhoneNumberField()
+
     class Meta:
         model = User
-        fields = ["first_name", "last_name", "phone"]
+        fields = ["first_name", "last_name", "middle_initial", "phone"]
 
 
 class RoleUpdateSerializer(serializers.Serializer):
@@ -83,18 +114,7 @@ class RoleUpdateSerializer(serializers.Serializer):
                 "A user cannot simultaneously be both a Board Member and Administrative Staff."
             )
 
-        # 3. Prevent assigning Resident role if user lacks a row in the residents table
-        resident_role_values = {UserRole.RESIDENT, "resident"}
-        has_resident = bool(roles_set.intersection(resident_role_values))
-
-        if has_resident:
-            # Gets target user from serializer instance or context
-            user = self.instance or self.context.get("user")
-            if user and not Resident.objects.filter(user=user).exists():
-                raise serializers.ValidationError(
-                    "Cannot assign a resident role to a user without a profile in the residents table."
-                )
-
+        # The resident-profile requirement is enforced in services.assign_roles (400 on "roles").
         return list(roles_set)
 
     def save(self, **kwargs):

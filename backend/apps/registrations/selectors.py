@@ -5,7 +5,11 @@ from apps.registrations.models import ApplicationStatus, RegistrationApplication
 
 
 def list_claimable_properties():
-    return Property.objects.filter(owner__isnull=True).order_by("block_and_lot")
+    return (
+        Property.objects.filter(owner__isnull=True)
+        .select_related("street")
+        .order_by("street__name", "house_number", "id")
+    )
 
 
 def pending_application_exists(*, email: str) -> bool:
@@ -15,7 +19,7 @@ def pending_application_exists(*, email: str) -> bool:
 
 
 def list_applications(*, status: str | None = None):
-    qs = RegistrationApplication.objects.select_related("unit", "reviewed_by").order_by(
+    qs = RegistrationApplication.objects.select_related("unit__street", "reviewed_by").order_by(
         "-submitted_at"
     )
     if status:
@@ -26,6 +30,6 @@ def list_applications(*, status: str | None = None):
 def get_application(*, application_id: int) -> RegistrationApplication:
     # get_object_or_404 so an unknown id is a 404, not a 500.
     return get_object_or_404(
-        RegistrationApplication.objects.select_related("unit", "reviewed_by"),
+        RegistrationApplication.objects.select_related("unit__street", "reviewed_by"),
         pk=application_id,
     )

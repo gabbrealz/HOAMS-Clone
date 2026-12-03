@@ -11,7 +11,8 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 from pathlib import Path
-from decouple import config
+from decouple import config, Csv
+from django.core.exceptions import ImproperlyConfigured
 from corsheaders.defaults import default_headers
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -23,16 +24,52 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-@ijp19p8=#7vyzau#qfxvl=vwr(09$z#01xo@i%rfj$n#dkqbl'
+SECRET_KEY = config("SECRET_KEY")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = config("DEBUG", default=False, cast=bool)
 
-ALLOWED_HOSTS = [
-    "mva-hoams.onrender.com",
-    "localhost",
-    "127.0.0.1",
-]
+ALLOWED_HOSTS = config("ALLOWED_HOSTS", default="", cast=Csv())
+
+
+def clean_origins(name, entries):
+    """Strip whitespace/trailing slashes, drop blanks and duplicates, require a scheme."""
+    cleaned = []
+    for entry in entries:
+        entry = entry.strip().rstrip("/")
+        if not entry:
+            continue
+        if not entry.startswith(("http://", "https://")):
+            raise ImproperlyConfigured(
+                f"{name}: origin {entry!r} must start with http:// or https://."
+            )
+        if entry not in cleaned:
+            cleaned.append(entry)
+    return cleaned
+
+
+def load_origins(name, default=""):
+    """Read a comma-separated origin list from env and append FRONTEND_URL."""
+    entries = config(name, default=default, cast=Csv())
+    if FRONTEND_URL:
+        entries = [*entries, FRONTEND_URL]
+    return clean_origins(name, entries)
+
+
+AUTH_COOKIE_SAMESITE_CHOICES = ("Lax", "Strict", "None")
+
+
+def validate_auth_cookie_settings(samesite, secure):
+    """Fail fast on auth cookie combinations browsers would silently reject."""
+    if samesite not in AUTH_COOKIE_SAMESITE_CHOICES:
+        raise ImproperlyConfigured(
+            f"AUTH_COOKIE_SAMESITE must be one of {AUTH_COOKIE_SAMESITE_CHOICES}, got {samesite!r}."
+        )
+    if samesite == "None" and not secure:
+        raise ImproperlyConfigured(
+            "AUTH_COOKIE_SAMESITE=None requires AUTH_COOKIE_SECURE=True "
+            "(browsers reject SameSite=None cookies that are not Secure)."
+        )
 
 
 # Application definition
@@ -44,25 +81,98 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'django.contrib.postgres',
 
     'corsheaders',
     'rest_framework',
-    'rest_framework.authtoken',
+    'anymail',
     'apps.common',
     'apps.users',
     'apps.properties',
     'apps.residents',
     'apps.registrations',
+    'apps.announcements',
+    'apps.documents',
+    'apps.tickets',
+    'apps.dashboards',
+    'apps.ai',
+    'apps.notifications',
 ]
 
 AUTH_USER_MODEL = "users.User"
 
+# Lifetime of login tokens (also used as the auth cookie's max_age). Default: 7 days.
+AUTH_TOKEN_TTL_SECONDS = config("AUTH_TOKEN_TTL_SECONDS", default=60 * 60 * 24 * 7, cast=int)
+
+# SameSite: "Lax" (default), "Strict" or "None". "None" is only needed when the
+# frontend and API are on different registrable domains, and requires Secure.
+AUTH_COOKIE_SAMESITE = config("AUTH_COOKIE_SAMESITE", default="Lax").strip().capitalize()
+# Leave unset for a host-only cookie, or e.g. ".example.com" to share it between subdomains.
+AUTH_COOKIE_DOMAIN = config("AUTH_COOKIE_DOMAIN", default="").strip() or None
+AUTH_COOKIE_SECURE = config("AUTH_COOKIE_SECURE", default=not DEBUG, cast=bool)
+
+# SECURITY: when True, login also returns {"token": <raw key>} in the JSON body,
+# for browsers that block third-party cookies (Safari). This weakens the HttpOnly
+# protection: the token becomes readable by JavaScript, so an XSS bug can steal it.
+AUTH_RETURN_TOKEN_IN_BODY = config("AUTH_RETURN_TOKEN_IN_BODY", default=False, cast=bool)
+
+validate_auth_cookie_settings(AUTH_COOKIE_SAMESITE, AUTH_COOKIE_SECURE)
+
+SUPABASE_S3_BUCKET_NAME = config("SUPABASE_S3_BUCKET_NAME")
 SUPABASE_S3_ENDPOINT_URL = config("SUPABASE_S3_ENDPOINT_URL")
 SUPABASE_S3_REGION = config("SUPABASE_S3_REGION")
 SUPABASE_S3_ACCESS_KEY_ID = config("SUPABASE_S3_ACCESS_KEY_ID")
 SUPABASE_S3_SECRET_ACCESS_KEY = config("SUPABASE_S3_SECRET_ACCESS_KEY")
 
 ID_DOCUMENT_URL_TTL_SECONDS = 300
+
+# AI ticket analysis (Gemini) --------------------------------------------------
+# Kill switch: when False, tickets are accepted as usual and go straight to manual
+# handling. The Gemini key is only required when this is True. Runs as Inngest functions, so
+# it also mounts /api/inngest (see INNGEST_ENABLED below).
+AI_TRIAGE_ENABLED = config("AI_TRIAGE_ENABLED", default=False, cast=bool)
+GEMINI_API_KEY = config("GEMINI_API_KEY", default="")
+
+GEMINI_GENERATION_MODEL = config("GEMINI_GENERATION_MODEL", default="gemini-3.5-flash")
+# Tried in order when the generation model hits a quota, a timeout or a server error. Generation
+# only: embeddings never fall back.
+GEMINI_FALLBACK_MODELS = config("GEMINI_FALLBACK_MODELS", default="", cast=Csv())
+GEMINI_EMBEDDING_MODEL = config("GEMINI_EMBEDDING_MODEL", default="gemini-embedding-2")
+# How much the generation model reasons before answering: minimal, low, medium or high.
+GEMINI_THINKING_LEVEL = config("GEMINI_THINKING_LEVEL", default="low")
+
+# Must equal the dimensions of apps.documents.models.DocumentChunk.embedding. Not an env var on
+# purpose: changing it needs a migration and re-embedding every chunk.
+EMBEDDING_DIMENSIONS = 768
+
+# Retrieval: how many handbook passages to fetch, and the cosine similarity a passage must
+# reach to be passed to the model at all.
+RAG_TOP_K = config("RAG_TOP_K", default=15, cast=int)
+RAG_MIN_SIMILARITY = config("RAG_MIN_SIMILARITY", default=0.55, cast=float)
+# A passage must also be within this of the best one. Unrelated passages score close to relevant ones.
+RAG_SIMILARITY_MARGIN = config("RAG_SIMILARITY_MARGIN", default=0.1, cast=float)
+
+AI_REQUEST_TIMEOUT_SECONDS = config("AI_REQUEST_TIMEOUT_SECONDS", default=60, cast=int)
+AI_MAX_ATTEMPTS = config("AI_MAX_ATTEMPTS", default=3, cast=int)
+
+# Document indexing: after reading a PDF's typography, also ask Gemini which blocks begin a
+# section. Improves labels for documents with unusual layouts; indexing works without it.
+INDEXING_AI_STRUCTURE_ENABLED = config("INDEXING_AI_STRUCTURE_ENABLED", default=True, cast=bool)
+
+# The longest one index run may work before it is stopped and retried later. It must stay below
+# STUCK_AFTER (12 minutes) in apps/documents/indexing.py, or a healthy run could be taken over.
+INDEXING_RUN_BUDGET_SECONDS = config("INDEXING_RUN_BUDGET_SECONDS", default=600, cast=int)
+
+if AI_TRIAGE_ENABLED and not GEMINI_API_KEY:
+    raise ImproperlyConfigured("AI_TRIAGE_ENABLED=True requires GEMINI_API_KEY to be set.")
+if RAG_TOP_K < 1:
+    raise ImproperlyConfigured("RAG_TOP_K must be at least 1.")
+if not 0 <= RAG_MIN_SIMILARITY <= 1:
+    raise ImproperlyConfigured("RAG_MIN_SIMILARITY must be between 0 and 1.")
+if RAG_SIMILARITY_MARGIN < 0:
+    raise ImproperlyConfigured("RAG_SIMILARITY_MARGIN must not be negative.")
+if not 60 <= INDEXING_RUN_BUDGET_SECONDS <= 600:
+    raise ImproperlyConfigured("INDEXING_RUN_BUDGET_SECONDS must be between 60 and 600.")
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
@@ -71,9 +181,23 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
-    # "DEFAULT_THROTTLE_RATES": {
-    #     "registration_submit": "5/hour",
-    # },
+    "EXCEPTION_HANDLER": "apps.common.exceptions.custom_exception_handler",
+    "DEFAULT_THROTTLE_CLASSES": [
+        "apps.common.throttling.AnonThrottle",
+        "apps.common.throttling.UserThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "60/min",
+        "user": "300/min",
+        "login_ip": "20/min",
+        "login_email": "5/min",
+        "registration_submit": "5/hour",
+        "reference_lookup": "30/min",
+        "ticket_ai_rerun": "30/hour",
+    },
+    # Number of trusted proxies in front of the app. Without it DRF trusts the
+    # whole X-Forwarded-For header, which a client can spoof to dodge limits.
+    "NUM_PROXIES": config("THROTTLE_NUM_PROXIES", default=1, cast=int),
 }
 
 MIDDLEWARE = [
@@ -89,15 +213,11 @@ MIDDLEWARE = [
 
 CORS_ALLOW_CREDENTIALS = True
 
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-]
+FRONTEND_URL = config("FRONTEND_URL", default="")
 
-CSRF_TRUSTED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-]
+CORS_ALLOWED_ORIGINS = load_origins("CORS_ALLOWED_ORIGINS")
+
+CSRF_TRUSTED_ORIGINS = load_origins("CSRF_TRUSTED_ORIGINS")
 
 CORS_ALLOW_HEADERS = list(default_headers) + [
     'content-type',
@@ -105,18 +225,10 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
     'x-csrftoken',
 ]
 
-SESSION_COOKIE_SAMESITE = 'None'
-SESSION_COOKIE_SECURE = True
-CSRF_COOKIE_SAMESITE = 'None'
-CSRF_COOKIE_SECURE = True
-
-FRONTEND_URL = config("FRONTEND_URL", default="")
-if FRONTEND_URL:
-    clean_url = FRONTEND_URL.rstrip("/")
-    if clean_url not in CORS_ALLOWED_ORIGINS:
-        CORS_ALLOWED_ORIGINS.append(clean_url)
-    if clean_url not in CSRF_TRUSTED_ORIGINS:
-        CSRF_TRUSTED_ORIGINS.append(clean_url)
+SESSION_COOKIE_SAMESITE = 'Lax'
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SECURE = not DEBUG
 
 ROOT_URLCONF = 'config.urls'
 
@@ -150,9 +262,23 @@ DATABASES = {
         'HOST': config('DB_HOST'),
         'PORT': config('DB_PORT'),
         'OPTIONS': {
-            'sslmode': 'require',  # Supabase requires SSL connections
+            'sslmode': config('DB_SSLMODE', default='require'),
         },
     }
+}
+
+
+# Shared counters for rate limiting (Gunicorn runs several worker processes).
+# Django requires a "default" alias; it is declared exactly as Django's implicit default.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    },
+    "throttle": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "throttle_cache",
+        "OPTIONS": {"MAX_ENTRIES": 50000},
+    },
 }
 
 
@@ -165,6 +291,11 @@ AUTH_PASSWORD_VALIDATORS = [
     },
     {
         'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'OPTIONS': {'min_length': 8},
+    },
+    {
+        # Composition rules + max length (64 by default); see apps/common/validators.py.
+        'NAME': 'apps.common.validators.PasswordPolicyValidator',
     },
     {
         'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
@@ -180,7 +311,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'Asia/Manila'
 
 USE_I18N = True
 
@@ -196,8 +327,90 @@ STATIC_URL = 'static/'
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+EMAIL_BACKEND = "anymail.backends.resend.EmailBackend"
+ANYMAIL = {
+    "RESEND_API_KEY": config("RESEND_API_KEY", default=""),
+}
+DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="onboarding@resend.dev")
+
+# Public address of this API, e.g. https://api.example.com. Email clients download the logo in
+# announcement emails from it (GET /api/notifications/logo.png), so it must be reachable from the
+# internet: localhost is not. In development use a tunnel (and add its host to ALLOWED_HOSTS)
+# or the deployed API. When empty the email header shows the association's name instead.
+BACKEND_PUBLIC_URL = config("BACKEND_PUBLIC_URL", default="").strip().rstrip("/")
+EMAIL_LOGO_URL = f"{BACKEND_PUBLIC_URL}/api/notifications/logo.png" if BACKEND_PUBLIC_URL else ""
+
+
+# Emails (Inngest + Resend) ---------------------------------------------------------
+# Kill switch for every email the app sends: announcements, and the account emails (staff
+# account password, registration reference number, registration decision). When False nothing
+# is sent and no event is queued.
+EMAILS_ENABLED = config("EMAILS_ENABLED", default=False, cast=bool)
+
+# Kill switch. When False, uploaded documents are stored but never indexed: nothing is queued and
+# no event is sent. Requires GEMINI_API_KEY and Inngest.
+DOCUMENT_INDEXING_ENABLED = config("DOCUMENT_INDEXING_ENABLED", default=False, cast=bool)
+
+# Anything that runs as an Inngest function mounts /api/inngest and needs the Inngest keys in production.
+INNGEST_ENABLED = EMAILS_ENABLED or DOCUMENT_INDEXING_ENABLED or AI_TRIAGE_ENABLED
+
+INNGEST_APP_ID = config("INNGEST_APP_ID", default="hoams")
+# Same convention as the Inngest SDK: 1 (or true) runs against the local Inngest Dev Server on
+# its default port, a URL runs against the Dev Server at that address, empty means Inngest Cloud.
+# Dev mode skips the keys AND the request signature check, so prod.py refuses to start with it.
+_inngest_dev = config("INNGEST_DEV", default="").strip()
+INNGEST_DEV = _inngest_dev.lower() not in ("", "0", "false")
+INNGEST_DEV_SERVER_URL = (
+    _inngest_dev.rstrip("/") if _inngest_dev.startswith("http") else "http://127.0.0.1:8288"
+)
+INNGEST_EVENT_KEY = config("INNGEST_EVENT_KEY", default="")
+INNGEST_SIGNING_KEY = config("INNGEST_SIGNING_KEY", default="")
+
+# Resend: 2 requests per second per team by default, and at most 100 emails per batch request.
+RESEND_REQUESTS_PER_SECOND = config("RESEND_REQUESTS_PER_SECOND", default=2, cast=int)
+RESEND_TIMEOUT_SECONDS = config("RESEND_TIMEOUT_SECONDS", default=15, cast=int)
+
+# Recipients fetched, and queued as events, per step of the fan-out.
+ANNOUNCEMENT_EMAIL_PAGE_SIZE = config("ANNOUNCEMENT_EMAIL_PAGE_SIZE", default=500, cast=int)
+# Emails per Resend call = queued events per Inngest batch. At most 100 (both Resend and Inngest).
+# Inngest's free plan limits batches to 25, so that is the default; raise it on a paid plan.
+ANNOUNCEMENT_EMAIL_BATCH_SIZE = config("ANNOUNCEMENT_EMAIL_BATCH_SIZE", default=25, cast=int)
+# A batch is sent after this many seconds even if it is not full (Inngest allows 1 to 60).
+ANNOUNCEMENT_EMAIL_BATCH_TIMEOUT_SECONDS = config(
+    "ANNOUNCEMENT_EMAIL_BATCH_TIMEOUT_SECONDS", default=5, cast=int
+)
+
+if not 1 <= ANNOUNCEMENT_EMAIL_BATCH_SIZE <= 100:
+    raise ImproperlyConfigured("ANNOUNCEMENT_EMAIL_BATCH_SIZE must be between 1 and 100.")
+if not 1 <= ANNOUNCEMENT_EMAIL_BATCH_TIMEOUT_SECONDS <= 60:
+    raise ImproperlyConfigured("ANNOUNCEMENT_EMAIL_BATCH_TIMEOUT_SECONDS must be between 1 and 60.")
+if RESEND_REQUESTS_PER_SECOND < 1:
+    raise ImproperlyConfigured("RESEND_REQUESTS_PER_SECOND must be at least 1.")
+if EMAILS_ENABLED and not ANYMAIL["RESEND_API_KEY"]:
+    raise ImproperlyConfigured("EMAILS_ENABLED=True requires RESEND_API_KEY to be set.")
+if DOCUMENT_INDEXING_ENABLED and not GEMINI_API_KEY:
+    raise ImproperlyConfigured("DOCUMENT_INDEXING_ENABLED=True requires GEMINI_API_KEY to be set.")
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "standard": {
+            "format": "%(asctime)s %(levelname)s %(name)s %(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "standard",
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "WARNING",
+    },
+    "loggers": {
+        "audit": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "apps": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }
