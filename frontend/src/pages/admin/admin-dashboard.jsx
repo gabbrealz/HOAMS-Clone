@@ -2,16 +2,12 @@ import {
   AlertCircle,
   Clock3,
   House,
-  MessageSquareWarning,
   Users,
 } from "lucide-react";
 
 import Sidebar from "#layouts/sidebar";
 import DashboardHeader from "#layouts/dashboard-header";
 import DashboardShell from "#layouts/dashboard-shell";
-import { usePageTitle } from "#hooks/use-page-title";
-import { useAuth } from "#contexts/AuthContext";
-
 import {
   ADMIN_NAV,
   PATHS,
@@ -20,10 +16,46 @@ import {
   PendingRegistrationsCard,
   useStaffDashboard,
 } from "#features/dashboard";
+import { usePageTitle } from "#hooks/use-page-title";
+import { useAuth } from "#contexts/AuthContext";
+import { getErrorMessage } from "#services/errors";
+
+const concernHref = (concern) =>
+  `${PATHS.adminConcerns}/${encodeURIComponent(concern.id)}`;
+
+const activityHref = (item) => {
+  if (item.ticket?.id) {
+    return `${PATHS.adminConcerns}/${encodeURIComponent(item.ticket.id)}`;
+  }
+
+  if (item.announcement?.id) {
+    return `${PATHS.announcementDetails}/${encodeURIComponent(item.announcement.id)}`;
+  }
+
+  return undefined;
+};
+
+function DashboardError({ error, onRetry }) {
+  return (
+    <div role="alert" className="rounded-3xl bg-[#EEF0F7] p-6 text-center">
+      <AlertCircle size={24} className="mx-auto mb-2 text-red-600" />
+      <p className="text-sm text-red-600">
+        {getErrorMessage(error, "Unable to load dashboard data. Please try again.")}
+      </p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-3 text-sm font-medium text-[#2E3192] hover:underline"
+      >
+        Try again
+      </button>
+    </div>
+  );
+}
 
 function DashboardStat({ icon: Icon, label, value, description }) {
   return (
-    <div className="rounded-3xl bg-[#EEF0F7] p-4 sm:p-5">
+    <div className="h-full rounded-3xl bg-[#EEF0F7] p-4 sm:p-5">
       <div className="mb-4 flex items-center justify-between gap-3">
         <p className="text-sm font-medium text-gray-500">{label}</p>
 
@@ -42,126 +74,94 @@ function DashboardStat({ icon: Icon, label, value, description }) {
 }
 
 export default function AdminDashboard() {
+  usePageTitle("Admin");
   const { user } = useAuth();
   const { data, status, error, reload } = useStaffDashboard();
-
   const loading = status === "loading";
-
-  usePageTitle("Admin");
-
-  const getConcernHref = (concern) =>
-    `${PATHS.adminConcerns}/${encodeURIComponent(concern.id)}`;
-
-  const getActivityHref = (item) => {
-    if (item.ticket?.id) {
-      return `${PATHS.adminConcerns}/${encodeURIComponent(item.ticket.id)}`;
-    }
-
-    if (item.announcement?.id) {
-      return `${PATHS.announcementDetails}/${encodeURIComponent(item.announcement.id)}`;
-    }
-
-    return undefined;
-  };
 
   return (
     <DashboardShell sidebar={<Sidebar items={ADMIN_NAV} />}>
-      <div className="max-sm:pb-[calc(6rem+env(safe-area-inset-bottom))]">
-        <DashboardHeader name={user?.firstName} defaultName="Admin" />
+      <DashboardHeader name={user?.firstName} defaultName="Admin" />
 
-        {error && (
-          <div
-            role="alert"
-            className="mb-5 flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 sm:flex-row sm:items-center sm:justify-between"
-          >
-            <div className="flex items-start gap-2">
-              <AlertCircle size={18} className="mt-0.5 shrink-0" />
-              <p>
-                {error.message || "Unable to load dashboard data. Please try again."}
-              </p>
+      {status === "error" ? (
+        <DashboardError error={error} onRetry={reload} />
+      ) : (
+        <div className="mt-2 space-y-4 sm:mt-4 sm:space-y-6 max-sm:pb-[calc(6rem+env(safe-area-inset-bottom))]">
+          {/* Row 1: Summary Stats */}
+          <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <DashboardStat
+              icon={Users}
+              label="Total Residents"
+              value={loading ? "—" : data.totalResidents.toLocaleString()}
+              description="Registered residents"
+            />
+
+            <DashboardStat
+              icon={House}
+              label="Total Properties"
+              value={loading ? "—" : data.totalProperties.toLocaleString()}
+              description="Properties in the community"
+            />
+
+            <DashboardStat
+              icon={Clock3}
+              label="Ongoing Concerns"
+              value={loading ? "—" : data.ongoingConcerns.length}
+              description="Ongoing concerns returned"
+            />
+
+            <DashboardStat
+              icon={Users}
+              label="Pending Applications"
+              value={loading ? "—" : data.pendingRegistrations.length}
+              description="Applications returned"
+            />
+          </div>
+
+          {/* Row 2: New Concerns (2/3) + Recent Activity (1/3) */}
+          <div className="grid grid-cols-1 items-stretch gap-4 sm:gap-4 lg:grid-cols-3">
+            <div className="h-full min-w-0 lg:col-span-2">
+              <StaffConcernsCard
+                title="New Concerns"
+                concerns={data.newConcerns}
+                loading={loading}
+                getHref={concernHref}
+                emptyTitle="No new concerns"
+                emptyDescription="Newly submitted concerns will appear here."
+              />
             </div>
 
-            <button
-              type="button"
-              onClick={reload}
-              className="self-start rounded-full bg-white px-4 py-2 text-xs font-medium text-rose-700 shadow-sm transition-colors hover:bg-rose-100 sm:self-center"
-            >
-              Try Again
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <DashboardStat
-            icon={Users}
-            label="Total Residents"
-            value={loading ? "—" : data.totalResidents.toLocaleString()}
-            description="Registered residents"
-          />
-
-          <DashboardStat
-            icon={House}
-            label="Total Properties"
-            value={loading ? "—" : data.totalProperties.toLocaleString()}
-            description="Properties in the community"
-          />
-
-          <DashboardStat
-            icon={Clock3}
-            label="Ongoing Concerns"
-            value={loading ? "—" : data.ongoingConcerns.length}
-            description="Ongoing concerns returned"
-          />
-
-          <DashboardStat
-            icon={Users}
-            label="Pending Applications"
-            value={loading ? "—" : data.pendingRegistrations.length}
-            description="Applications returned"
-          />
-        </div>
-
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
-          <div className="min-w-0 lg:col-span-2">
-            <StaffConcernsCard
-              title="New Concerns"
-              concerns={data.newConcerns}
-              loading={loading}
-              getHref={getConcernHref}
-              emptyTitle="No new concerns"
-              emptyDescription="Newly submitted concerns will appear here."
-            />
+            <div className="h-full min-w-0">
+              <StaffActivityCard
+                activity={data.recentActivity}
+                loading={loading}
+                getHref={activityHref}
+              />
+            </div>
           </div>
 
-          <div className="min-w-0">
-            <StaffActivityCard
-              activity={data.recentActivity}
-              loading={loading}
-              getHref={getActivityHref}
-            />
+          {/* Row 3: Pending Registrations (1/3) + Ongoing Concerns (2/3) */}
+          <div className="grid grid-cols-1 items-stretch gap-4 sm:gap-4 lg:grid-cols-3">
+            <div className="h-full min-w-0">
+              <PendingRegistrationsCard
+                registrations={data.pendingRegistrations}
+                loading={loading}
+              />
+            </div>
+
+            <div className="h-full min-w-0 lg:col-span-2">
+              <StaffConcernsCard
+                title="Ongoing Concerns"
+                concerns={data.ongoingConcerns}
+                loading={loading}
+                getHref={concernHref}
+                emptyTitle="No ongoing concerns"
+                emptyDescription="Concerns that are still being handled will appear here."
+              />
+            </div>
           </div>
         </div>
-
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
-          <div className="min-w-0">
-            <PendingRegistrationsCard
-              registrations={data.pendingRegistrations}
-              loading={loading}
-            />
-          </div>
-
-          <div className="min-w-0 lg:col-span-2">
-            <StaffConcernsCard
-              title="Ongoing Concerns"
-              concerns={data.ongoingConcerns}
-              loading={loading}
-              getHref={getConcernHref}
-              emptyTitle="No ongoing concerns"
-              emptyDescription="Concerns that are still being handled will appear here."
-            />
-          </div>
-        </div>
-      </div>
+      )}
     </DashboardShell>
   );
 }

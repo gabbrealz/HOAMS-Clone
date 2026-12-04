@@ -11,7 +11,7 @@ export default function PendingRegistrationsCard({
   loading = false,
 }) {
   return (
-    <div className="rounded-3xl bg-[#EEF0F7] p-4 sm:p-6">
+    <div className="flex h-[420px] flex-col overflow-hidden rounded-3xl bg-[#EEF0F7] p-4 sm:p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-[#1A1A2E]">
           Pending Registrations
@@ -34,7 +34,7 @@ export default function PendingRegistrationsCard({
           description="New resident applications waiting for review will appear here."
         />
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-2">
           {registrations.map((application) => {
             const fullName = [
               application.firstName,

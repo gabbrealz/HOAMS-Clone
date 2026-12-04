@@ -16,7 +16,7 @@ export function CardLink({ to, children }) {
 // Grey pulsing blocks shown while a card's data is loading.
 export function SkeletonRows({ count = 3, className = "h-12" }) {
   return (
-    <div className="flex flex-col gap-3" role="status" aria-label="Loading">
+    <div className="flex flex-col gap-3 " role="status" aria-label="Loading">
       {Array.from({ length: count }, (_, index) => (
         <div key={index} className={`animate-pulse rounded-2xl bg-white/70 ${className}`} />
       ))}

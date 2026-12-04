@@ -37,7 +37,7 @@ function DashboardError({ error, onRetry }) {
 }
 
 export default function ResidentUnitsPage() {
-  usePageTitle("My Units");
+  usePageTitle("Units");
 
   const { data, status, error, reload } = useResidentDashboard();
   const loading = status === "loading";

@@ -10,7 +10,7 @@ export default function StaffActivityCard({
   getHref,
 }) {
   return (
-    <div className="rounded-3xl bg-[#EEF0F7] p-4 sm:p-6">
+    <div className="flex h-[420px] flex-col overflow-hidden rounded-3xl bg-[#EEF0F7] p-4 sm:p-6">
       <h2 className="mb-4 text-lg font-bold text-[#1A1A2E]">
         Recent Activity
       </h2>
@@ -24,7 +24,7 @@ export default function StaffActivityCard({
           description="Your concern updates and announcement activities from the last 14 days will appear here."
         />
       ) : (
-        <ul className="flex max-h-82.5 flex-col overflow-y-auto pr-2">
+        <ul className="min-h-0 flex-1 overflow-y-auto pr-2">
           {activity.map((item, index) => (
             <li key={item.id}>
               <div className="flex items-start gap-3 py-3">

@@ -19,28 +19,22 @@ function getInitials(value = "") {
 function SidebarButton({ icon: Icon, label, active, onClick }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       aria-label={label}
       title={label}
       className={[
-        "flex h-12 w-12 md:h-11 md:w-11 items-center justify-center rounded-2xl transition-all duration-150",
+        "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all duration-150 md:h-11 md:w-11 md:rounded-2xl",
         active
           ? "bg-[#4652A3] text-white"
           : "text-neutral-500 hover:bg-[#E9EBF7] hover:text-[#303873]",
       ].join(" ")}
     >
-      <Icon size={20} strokeWidth={1.75} />
+      <Icon size={18} strokeWidth={1.75} className="md:h-5 md:w-5" />
     </button>
   );
 }
 
-/* ---------------- Sidebar ----------------
-- items -> ADMIN_NAV / RESIDENT_NAV / USER_ADMIN_NAV from data/nav-items.js
-- profileName -> name used for the glass initials badge (defaults to "U")
-- Item shape: { id, label, icon, path }
-- Desktop: logo + floating icon column + bottom group (Settings, Log out, Profile).
-- Mobile: floating bottom pill with the nav icons only.
- */
 export default function Sidebar({ items = [], profileName = "" }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -51,7 +45,6 @@ export default function Sidebar({ items = [], profileName = "" }) {
     path !== "#" &&
     (location.pathname === path || location.pathname.startsWith(`${path}/`));
 
-  // Accepts a path string, or a nav item (checks matchPaths, falls back to path).
   const isActive = (target) => {
     if (typeof target === "string") return matches(target);
     const paths = target.matchPaths ?? [target.path];
@@ -68,24 +61,26 @@ export default function Sidebar({ items = [], profileName = "" }) {
         fixed bottom-4 left-1/2 -translate-x-1/2
         z-50
 
-        flex flex-row items-center justify-center
-        w-fit
+        flex flex-row items-center justify-center gap-1.5
+        max-w-[calc(100vw-1.5rem)] w-fit
         rounded-full
-        bg-[#F4F5FA]
-        px-4 py-3
-        shadow-lg
+        bg-[#F4F5FA]/95 backdrop-blur-md
+        px-2.5 py-2
+        shadow-lg ring-1 ring-black/5
 
         md:sticky md:top-20 md:mt-16 md:self-start
         md:left-auto md:bottom-auto
         md:translate-x-0
-        md:flex-col
-        md:w-18
+        md:flex-col md:gap-0
+        md:max-w-none md:w-18
         md:h-full
         md:rounded-full
+        md:bg-[#F4F5FA] md:backdrop-blur-none
         md:px-0 md:py-5
-        md:shadow-none
+        md:shadow-none md:ring-0
       "
     >
+      {/* Desktop Logo */}
       <div className="hidden md:flex md:flex-col md:items-center md:mb-4 md:pb-4 md:border-b md:border-neutral-200/90">
         <button
           type="button"
@@ -102,7 +97,8 @@ export default function Sidebar({ items = [], profileName = "" }) {
         </button>
       </div>
 
-      <nav className="flex flex-row items-center gap-2 md:flex-col md:gap-3">
+      {/* Primary Nav */}
+      <nav className="flex flex-row items-center gap-1 md:flex-col md:gap-3">
         {items.map((item) => (
           <SidebarButton
             key={item.id}
@@ -114,7 +110,14 @@ export default function Sidebar({ items = [], profileName = "" }) {
         ))}
       </nav>
 
-      <div className="hidden md:flex flex-col items-center gap-3 mt-20">
+      {/* Divider between primary nav and utility actions */}
+      <div
+        aria-hidden="true"
+        className="mx-0.5 h-5 w-px shrink-0 bg-neutral-300/80 md:hidden"
+      />
+
+      {/* Utility Actions + Profile (now visible on both mobile & desktop) */}
+      <div className="flex flex-row items-center gap-1 md:mt-20 md:flex-col md:gap-3">
         <SidebarButton
           icon={Settings}
           label="Settings"
@@ -134,7 +137,7 @@ export default function Sidebar({ items = [], profileName = "" }) {
           title={profileName || "Profile"}
           onClick={() => navigate("#")}
           className={[
-            "relative flex h-11 w-11 shrink-0 select-none items-center justify-center overflow-hidden rounded-full border text-xs font-bold tracking-wider shadow-md backdrop-blur-xl ring-1 ring-inset transition-all duration-150 hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4652A3]",
+            "relative flex h-9 w-9 shrink-0 select-none items-center justify-center overflow-hidden rounded-full border text-[11px] font-bold tracking-wider shadow-md backdrop-blur-xl ring-1 ring-inset transition-all duration-150 hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4652A3] md:h-11 md:w-11 md:text-xs",
             profileActive
               ? "border-white/50 bg-[#2E3192]/75 text-[#F5D000] ring-white/35"
               : "border-white/55 bg-[#2E3192]/45 text-[#F5D000] ring-white/30 hover:bg-[#2E3192]/60",

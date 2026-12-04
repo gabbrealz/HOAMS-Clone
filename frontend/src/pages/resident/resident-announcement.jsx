@@ -13,7 +13,7 @@ import { usePageTitle } from "#hooks/use-page-title";
 
 // The announcement board for residents.
 export default function ResidentAnnouncement() {
-  usePageTitle("Resident");
+  usePageTitle("Announcement");
   const list = useAnnouncementList();
   const history = useAnnouncementHistory();
 

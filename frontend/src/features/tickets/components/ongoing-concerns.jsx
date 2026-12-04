@@ -7,6 +7,7 @@ import { ONGOING_STATUSES, fetchAllTickets } from "../ticket-meta";
 import TicketTable from "./ticket-table";
 import TicketPagination from "./ticket-pagination";
 
+
 const PAGE_SIZE = 10;
 
 function EmptyState() {

@@ -20,7 +20,7 @@ export default function StaffConcernsCard({
   emptyDescription = "There are currently no concerns in this list.",
 }) {
   return (
-    <div className="rounded-3xl bg-[#EEF0F7] p-4 sm:p-6">
+    <div className="flex h-[420px] flex-col overflow-hidden rounded-3xl bg-[#EEF0F7] p-4 sm:p-6">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-[#1A1A2E]">
           {title}
@@ -40,7 +40,7 @@ export default function StaffConcernsCard({
           description={emptyDescription}
         />
       ) : (
-        <div className="overflow-x-auto rounded-2xl">
+        <div className="min-h-0 flex-1 overflow-auto rounded-2xl">
           <table className="w-full min-w-[850px] border-collapse text-center text-sm">
             <thead>
               <tr className="whitespace-nowrap bg-[#2E3192] text-xs uppercase tracking-wide text-white">

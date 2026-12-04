@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import Sidebar from "#layouts/sidebar";
 import DashboardHeader from "#layouts/dashboard-header";
@@ -7,7 +7,7 @@ import { RESIDENT_NAV } from "#features/dashboard";
 import { OngoingConcerns, ResolvedTickets, SubmitTicketForm } from "#features/tickets";
 import { usePageTitle } from "#hooks/use-page-title";
 
-// Routes behind the three section buttons.
+// Routes behind the three section tabs.
 const CREATE_PAGE = "/resident/concern";
 const ONGOING_PAGE = "/resident/tickets";
 const RESOLVED_PAGE = "/resident/resolved";
@@ -15,25 +15,26 @@ const RESOLVED_PAGE = "/resident/resolved";
 const isOnPath = (pathname, path) =>
   pathname === path || pathname.startsWith(`${path}/`);
 
-function SectionButton({ active, onClick, children }) {
+// `short` is shown on phones, `label` from the sm breakpoint up.
+function SectionTab({ to, active, short, label }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
+    <Link
+      to={to}
+      aria-current={active ? "page" : undefined}
       className={[
-        "rounded-xl px-4 py-2 text-sm font-semibold transition",
+        "flex min-h-11 flex-1 items-center justify-center rounded-xl px-2 text-center text-sm font-semibold transition sm:flex-none sm:px-4",
         active
-          ? "bg-[#2E3192] text-white"
-          : "border border-gray-200 bg-white text-[#1A1A2E] hover:bg-[#F4F5FA]",
+          ? "bg-[#2E3192] text-white shadow-sm"
+          : "text-[#1A1A2E] hover:bg-white/70 sm:border sm:border-gray-200 sm:bg-white sm:hover:bg-[#F4F5FA]",
       ].join(" ")}
     >
-      {children}
-    </button>
+      <span className="sm:hidden">{short}</span>
+      <span className="hidden sm:inline">{label}</span>
+    </Link>
   );
 }
 
 export default function SubmitTicketPage() {
-  const navigate = useNavigate();
   const { pathname } = useLocation();
 
   const isCreate = isOnPath(pathname, CREATE_PAGE);
@@ -51,30 +52,21 @@ export default function SubmitTicketPage() {
         subtitle="Report something that needs attention"
       />
 
-      <div className="flex flex-wrap gap-2">
-        <SectionButton
-          active={isCreate}
-          onClick={() => navigate(CREATE_PAGE)}
-        >
-          Create Concern Ticket
-        </SectionButton>
+      {/* Phones: one full-width segmented bar with short labels.
+          sm+: separate buttons with the full labels. */}
+      <nav
+        aria-label="Concern sections"
+        className="flex gap-1 rounded-2xl bg-[#EEF0F7] p-1 sm:gap-2 sm:bg-transparent sm:p-0"
+      >
+        <SectionTab to={CREATE_PAGE} active={isCreate} short="Create" label="Create Concern Ticket" />
+        <SectionTab to={ONGOING_PAGE} active={isOngoing} short="Ongoing" label="Ongoing Concern Tickets" />
+        <SectionTab to={RESOLVED_PAGE} active={isResolved} short="Resolved" label="Resolved Concern Tickets" />
+      </nav>
 
-        <SectionButton
-          active={isOngoing}
-          onClick={() => navigate(ONGOING_PAGE)}
-        >
-          Ongoing Concern Tickets
-        </SectionButton>
-
-        <SectionButton
-          active={isResolved}
-          onClick={() => navigate(RESOLVED_PAGE)}
-        >
-          Resolved Concern Tickets
-        </SectionButton>
+      {/* Keeps content clear of the mobile bottom nav, same as the dashboard */}
+      <div className="max-sm:pb-[calc(6rem+env(safe-area-inset-bottom))]">
+        {isResolved ? <ResolvedTickets /> : isOngoing ? <OngoingConcerns /> : <SubmitTicketForm />}
       </div>
-
-      {isResolved ? <ResolvedTickets /> : isOngoing ? <OngoingConcerns /> : <SubmitTicketForm />}
     </DashboardShell>
   );
 }

@@ -10,12 +10,12 @@ export default function DashboardShell({ sidebar, children }) {
           "linear-gradient(rgba(23, 24, 74, 0.72), rgba(23, 24, 74, 0.72)), url('/assets/magallanes-village.jpg')",
       }}
     >
-      <div className="flex gap-3 sm:gap-4">
+      <div className="flex min-w-0 gap-3 sm:gap-4">
         {sidebar}
 
         <motion.main
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
           transition={{
             duration: 0.25,
             ease: "easeOut",
